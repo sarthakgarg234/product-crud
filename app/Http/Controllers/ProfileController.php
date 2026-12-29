@@ -68,4 +68,27 @@ class ProfileController extends Controller
 
         Activity::log('profile.password_changed', $request->user(), [], 'Password changed');
     }
+
+    public function updateTwoFactor(Request $request)
+    {
+        $request->validateWithBag('twoFactor', [
+            'current_password' => ['required', 'current_password'],
+        ]);
+
+        $enable = $request->boolean('enabled');
+
+        $request->user()->forceFill(['two_factor_enabled' => $enable])->save();
+
+        Activity::log(
+            'profile.two_factor',
+            $request->user(),
+            [],
+            $enable ? 'Two-step verification turned on' : 'Two-step verification turned off'
+        );
+
+        return back()->with('success', $enable
+            ? __('Two-step verification turned on.')
+            : __('Two-step verification turned off.'));
+    }
+
 }

@@ -84,6 +84,8 @@ class Activity extends Model
         'user.updated' => ['bi-person-gear', 'primary'],
         'user.deleted' => ['bi-person-x-fill', 'danger'],
         'user.created' => ['bi-person-plus-fill', 'success'],
+        'auth.2fa_failed'   => ['bi-shield-exclamation', 'danger'],
+        'profile.two_factor' => ['bi-shield-check', 'success'],
     ];
 
     public function getIconAttribute(): string

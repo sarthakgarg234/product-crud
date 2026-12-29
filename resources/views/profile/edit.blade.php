@@ -91,6 +91,44 @@
             </div>
         </div>
 
+        <div class="card app-card mt-4">
+            <div class="card-body p-4 p-md-5">
+                <h5 class="fw-bold mb-1">
+                    <i class="bi bi-shield-lock text-primary me-1"></i> {{ __('Two-step verification') }}
+                </h5>
+                <p class="text-muted">{{ __('Get a 6-digit code by email every time you log in.') }}</p>
+
+                @if (config('app.two_factor_all'))
+                    <div class="alert alert-info border-0 mb-0">
+                        {{ __('Two-step verification is required for all accounts.') }}
+                    </div>
+                @else
+                    <form action="{{ route('profile.two-factor') }}" method="POST">
+                        @csrf
+                        @method('PUT')
+
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" role="switch" name="enabled" value="1"
+                                id="twoFactorEnabled" @checked(auth()->user()->two_factor_enabled)>
+                            <label class="form-check-label fw-semibold" for="twoFactorEnabled">
+                                {{ __('Turn on two-step verification') }}
+                            </label>
+                        </div>
+
+                        <div class="mb-3" style="max-width: 360px;">
+                            <label class="form-label fw-semibold">{{ __('Current password') }}</label>
+                            <input type="password" name="current_password"
+                                class="form-control @error('current_password', 'twoFactor') is-invalid @enderror">
+                            @error('current_password', 'twoFactor')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        </div>
+
+                        <button class="btn btn-primary px-4"><i class="bi bi-check2"></i> {{ __('Save') }}</button>
+                    </form>
+                @endif
+            </div>
+        </div>
     </div>
 </div>
 @endsection

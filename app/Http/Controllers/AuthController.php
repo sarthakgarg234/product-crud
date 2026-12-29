@@ -11,6 +11,8 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
+use App\Support\TwoFactor;
+use Illuminate\Auth\Events\Failed;
 
 class AuthController extends Controller
 {
@@ -56,16 +58,39 @@ class AuthController extends Controller
             'password' => ['required'],
         ]);
 
-        if (Auth::attempt($credentials)) {
-            $request->session()->regenerate();
+        $provider = Auth::getProvider();
+        $user = $provider->retrieveByCredentials(['email' => $credentials['email']]);
 
-            return redirect()->intended(route('products.index'))
-                ->with('success', __('Logged in successfully.'));
+        if (! $user || ! $provider->validateCredentials($user, $credentials)) {
+            event(new Failed('web', $user, $credentials)); // Activity log me "Failed login attempt" ke liye
+
+            return back()
+                ->withErrors(['email' => __('These credentials do not match our records.')])
+                ->onlyInput('email');
         }
 
-        return back()
-            ->withErrors(['email' => __('These credentials do not match our records.')])
-            ->onlyInput('email');
+        // 2FA: password sahi hai, ab email par code bhejo. Login abhi nahi.
+        if (TwoFactor::required($user)) {
+            if (! TwoFactor::send($user)) {
+                return back()
+                    ->withErrors(['email' => __('Could not send the verification code. Please try again later.')])
+                    ->onlyInput('email');
+            }
+
+            $request->session()->regenerate();
+            $request->session()->put([
+                'two_factor_user_id'    => $user->id,
+                'two_factor_started_at' => now()->timestamp,
+            ]);
+
+            return redirect()->route('two-factor.show');
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->intended(route('dashboard'))
+            ->with('success', __('Logged in successfully.'));
     }
 
     public function logout(Request $request)

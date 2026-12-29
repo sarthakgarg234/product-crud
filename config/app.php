@@ -17,6 +17,8 @@ return [
 
     'idle_timeout' => (int) env('IDLE_TIMEOUT_MINUTES', 5),
 
+    'two_factor_all' => (bool) env('TWO_FACTOR_ALL', false),
+
     /*
     |--------------------------------------------------------------------------
     | Application Environment
