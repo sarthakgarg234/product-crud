@@ -72,7 +72,7 @@
                         @endif
                     </td>
                     <td class="d-none d-md-table-cell">
-                        <a href="{{ route('products.index', ['owner' => $user->id]) }}" class="fw-semibold">
+                        <a href="{{ route('products.index', ['owner' => $user->id]) }}" class="fw-semibold" style="text-decoration: none;">
                             {{ $productCounts[$user->id] ?? 0 }}
                         </a>
                     </td>
