@@ -42,7 +42,7 @@
                             @endif
                             <div>
                                 <div class="fw-semibold">{{ $product->name }}</div>
-                                <small class="text-muted">${{ number_format($product->price, 2) }}</small>
+                                <small class="text-muted">@money($product->price)</small>
                             </div>
                         </div>
                     </td>

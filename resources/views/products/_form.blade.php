@@ -26,7 +26,7 @@
     </div>
 
     <div class="col-md-6">
-        <label class="form-label fw-semibold">{{ __('Price ($)') }}</label>
+        <label class="form-label fw-semibold">{{ __('Price') }} ({{ \App\Support\Settings::currency() }})</label>
         <input type="number" step="0.01" name="price" value="{{ old('price', $product->price ?? '') }}"
                class="form-control @error('price') is-invalid @enderror" placeholder="0.00">
         @error('price') <div class="invalid-feedback">{{ $message }}</div> @enderror
@@ -38,6 +38,8 @@
                class="form-control @error('stock') is-invalid @enderror">
         @error('stock') <div class="invalid-feedback">{{ $message }}</div> @enderror
     </div>
+
+    @include('products._variants')
 
     {{-- ---------- Image gallery ---------- --}}
     <div class="col-12">

@@ -256,6 +256,7 @@
         ],
         __('System') => [
             [__('Activity Log'), 'bi-clock-history', 'activity.index', ['activity.*'], null],
+            [__('Settings'), 'bi-gear', 'settings.edit', ['settings.*'], null],
         ],
     ];
 

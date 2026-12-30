@@ -1,3 +1,5 @@
+@php $lowLimit = \App\Support\Settings::lowStock(); @endphp
+
 <div class="card app-card">
     <div class="table-responsive">
         <table class="table table-hover mb-0">
@@ -35,8 +37,21 @@
                                 <span class="avatar">{{ strtoupper(substr($product->name, 0, 1)) }}</span>
                             @endif
                             <div>
-                                <div class="fw-semibold">{{ $product->name }}</div>
-                                <small class="text-muted">{{ Str::limit($product->description, 40) }}</small>
+                                <div class="fw-semibold">
+                                    {{ $product->name }}
+                                    @if ($product->variants_count)
+                                        <span class="badge bg-info-subtle text-info-emphasis ms-1">
+                                            {{ __(':p0 variants', ['p0' => $product->variants_count]) }}
+                                        </span>
+                                    @endif
+                                </div>
+                                <small class="text-muted">
+                                    @if ($product->sku)
+                                        {{ __('SKU') }}: {{ $product->sku }}
+                                    @else
+                                        {{ Str::limit($product->description, 40) }}
+                                    @endif
+                                </small>
                             </div>
                         </div>
                     </td>
@@ -56,9 +71,9 @@
                             <span class="text-muted">-</span>
                         @endif
                     </td>
-                    <td class="fw-semibold">${{ number_format($product->price, 2) }}</td>
+                    <td class="fw-semibold">@money($product->price)</td>
                     <td>
-                        @if ($product->stock > 10)
+                        @if ($product->stock > $lowLimit)
                             <span class="badge bg-success-subtle text-success-emphasis">{{ __(':p0 in stock', ['p0' => $product->stock]) }}</span>
                         @elseif ($product->stock > 0)
                             <span class="badge bg-warning-subtle text-warning-emphasis">{{ __(':p0 left', ['p0' => $product->stock]) }}</span>

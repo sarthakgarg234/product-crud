@@ -14,6 +14,7 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\Blade;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -46,5 +47,9 @@ class AppServiceProvider extends ServiceProvider
 
         Event::listen(PasswordReset::class, fn ($e) =>
             Activity::log('auth.password_reset', null, [], 'Password reset via email link', $e->user->id));
+            
+        Blade::directive('money', function ($expression) {
+            return '<?php echo e(\App\Support\Settings::money(' . $expression . ')); ?>';
+        });
     }
 }

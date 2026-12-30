@@ -66,7 +66,7 @@
                     <div class="col-6">
                         <div class="p-3 rounded-3 bg-body-tertiary">
                             <small class="text-muted d-block">{{ __('Price') }}</small>
-                            <span class="fs-4 fw-bold">${{ number_format($product->price, 2) }}</span>
+                            <span class="fs-4 fw-bold">@money($product->price)</span>
                         </div>
                     </div>
                     <div class="col-6">
@@ -102,6 +102,8 @@
                 </div>
             </div>
         </div>
+
+        @include('products._variants-card')
 
         {{-- Stock & price history --}}
         <div class="card app-card mt-4">
@@ -145,7 +147,7 @@
                         @foreach ($recentChanges as $row)
                             @php
                                 $isPrice = $row->field === 'price';
-                                $fmt = fn ($v) => $isPrice ? '$' . number_format($v, 2) : number_format($v);
+                                $fmt = fn ($v) => $isPrice ? \App\Support\Settings::money($v) : number_format($v);
                                 $delta = is_null($row->old_value) ? null : $row->new_value - $row->old_value;
                             @endphp
                             <tr>

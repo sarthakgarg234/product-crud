@@ -12,7 +12,7 @@ class Product extends Model
 {
     use HasFactory, BelongsToUser, SoftDeletes, LogsActivity;
 
-    protected $fillable = ['category_id', 'name', 'description', 'price', 'stock', 'image'];
+    protected $fillable = ['category_id', 'name', 'sku', 'description', 'price', 'stock', 'image'];
 
     /** Bulk action chalte waqt "bulk" set hota hai, warna "edit" */
     public static string $historySource = 'edit';
@@ -59,6 +59,18 @@ class Product extends Model
         return $this->hasMany(ProductHistory::class);
     }
 
+    /** Variants: ordered load ke liye ->load(['variants' => fn ($q) => $q->orderBy('position')->orderBy('id')]) */
+    public function variants()
+    {
+        return $this->hasMany(ProductVariant::class);
+    }
+
+    /** Admin ke "Owner" column ke liye */
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
     /** Gallery: ordered load ke liye ->load(['images' => fn ($q) => $q->orderBy('position')->orderBy('id')]) */
     public function images()
     {
@@ -69,10 +81,5 @@ class Product extends Model
     public function getImageUrlAttribute(): ?string
     {
         return $this->image ? asset('storage/' . $this->image) : null;
-    }
-
-    public function user()
-    {
-        return $this->belongsTo(User::class);
     }
 }

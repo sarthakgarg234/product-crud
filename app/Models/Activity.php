@@ -122,7 +122,7 @@ class Activity extends Model
         }
 
         // Product "Name" created / updated / moved to trash / gallery updated ...
-        if (preg_match('/^(Product|Category) "(.*)" (created|updated|moved to trash|deleted|restored|permanently deleted|gallery updated)$/su', $text, $m)) {
+        if (preg_match('/^(Product|Category) "(.*)" (created|updated|moved to trash|deleted|restored|permanently deleted|gallery updated|variants updated)$/su', $text, $m)) {
             return __(':p0 ":p1" :p2', ['p0' => __($m[1]), 'p1' => $m[2], 'p2' => __($m[3])]);
         }
 

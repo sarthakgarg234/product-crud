@@ -12,6 +12,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\LanguageController;
 use App\Http\Controllers\TwoFactorController;
+use App\Http\Controllers\SettingsController;
 
 Route::redirect('/', '/dashboard');
 
@@ -78,6 +79,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::get('/activity', [ActivityController::class, 'index'])->name('activity.index');
+
+    Route::get('/products/{product}/labels', [ProductController::class, 'labels'])->name('products.labels');
+
+    Route::get('/settings', [SettingsController::class, 'edit'])->name('settings.edit');
+    Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
     // Sirf administrators
     Route::middleware('can:manage-users')->prefix('admin')->group(function () {
     // Route::resource('users', UserController::class)->except(['create', 'store']);

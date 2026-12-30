@@ -44,7 +44,10 @@ class SearchController extends Controller
         $groups = [];
 
         $products = Product::with('category')
-            ->where(fn ($w) => $w->where('name', 'like', $like)->orWhere('description', 'like', $like))
+            ->where(fn ($w) => $w->where('name', 'like', $like)
+            ->orWhere('description', 'like', $like)
+            ->orWhere('sku', 'like', $like)
+            ->orWhereHas('variants', fn ($v) => $v->where('sku', 'like', $like)))
             ->latest()
             ->limit(6)
             ->get();

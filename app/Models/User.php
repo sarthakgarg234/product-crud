@@ -31,6 +31,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'two_factor_enabled'    => 'boolean',
             'two_factor_expires_at' => 'datetime',
             'two_factor_sent_at'    => 'datetime',
+            'settings' => 'array',
         ];
     }
 }

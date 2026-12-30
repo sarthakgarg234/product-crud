@@ -5,17 +5,21 @@ namespace App\Http\Controllers;
 use App\Models\Activity;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\User;
+use App\Support\Settings;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
-use App\Models\User;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
     public const MAX_IMAGES = 8;
+    public const MAX_VARIANTS = 50;
 
     public function index(Request $request)
     {
@@ -37,16 +41,21 @@ class ProductController extends Controller
 
         $products = Product::query()
             ->with(['category' => fn ($q) => $q->withoutGlobalScope('owner')])
+            ->withCount(['variants' => fn ($q) => $q->withoutGlobalScope('owner')])
             ->when($foreign, fn ($q) => $q
                 ->withoutGlobalScope('owner')
                 ->with('user:id,name')
                 ->when($owner !== 'all', fn ($w) => $w->where('products.user_id', (int) $owner)))
-            ->when($request->search, fn ($q, $s) => $q->where('name', 'like', "%{$s}%"))
+            // Naam, SKU ya kisi variant ke SKU se dhoondho (barcode scanner bhi yahi chalta hai)
+            ->when($request->search, fn ($q, $s) => $q->where(fn ($w) => $w
+                ->where('name', 'like', "%{$s}%")
+                ->orWhere('sku', 'like', "%{$s}%")
+                ->orWhereHas('variants', fn ($v) => $v->withoutGlobalScope('owner')->where('sku', 'like', "%{$s}%"))))
             ->when($request->category, fn ($q, $c) => $q->where('category_id', $c))
             ->when($request->filled('min_price'), fn ($q) => $q->where('price', '>=', $request->min_price))
             ->when($request->filled('max_price'), fn ($q) => $q->where('price', '<=', $request->max_price))
             ->orderBy($column, $direction)
-            ->paginate(8)
+            ->paginate(Settings::perPage())
             ->withQueryString();
 
         // Last page ka last item delete hone par ek page peeche bhejo
@@ -75,16 +84,23 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
-        $data = $request->validate($this->rules());
+        $data = $request->validate($this->rules($request), [], $this->attributeNames());
 
         if ($error = $this->imageLimitError($request)) {
             return back()->withErrors(['images' => $error])->withInput();
         }
 
-        $product = Product::create(
-            Arr::only($data, ['name', 'category_id', 'description', 'price', 'stock'])
-        );
+        $variantRows = $this->variantRows($request);
 
+        $attributes = Arr::only($data, ['name', 'sku', 'category_id', 'description', 'price', 'stock']);
+        if ($variantRows) {
+            // Variants hon to product ka stock = sabka jod
+            $attributes['stock'] = array_sum(array_column($variantRows, 'stock'));
+        }
+
+        $product = Product::create($attributes);
+
+        $this->syncVariants($product, $variantRows);
         $this->syncImages($request, $product);
 
         return redirect()->route('products.index')
@@ -110,6 +126,7 @@ class ProductController extends Controller
             'category' => fn ($q) => $q->withoutGlobalScope('owner'),
             'user:id,name',
             'images'   => fn ($q) => $q->orderBy('position')->orderBy('id'),
+            'variants' => fn ($q) => $q->withoutGlobalScope('owner')->orderBy('position')->orderBy('id'),
         ]);
 
         // Activity: admin ko us user ki bhi dikhe, isliye 'owner' scope hatate hain
@@ -122,6 +139,7 @@ class ProductController extends Controller
         $history = (clone $activityQuery)->latest('created_at')->latest('id')->limit(10)->get();
         $historyTotal = (clone $activityQuery)->count();
 
+        // Stock aur price history (charts ke liye)
         $changes = $product->histories()->with('user:id,name')->orderBy('id')->get();
 
         $series = function (string $field) use ($changes) {
@@ -144,7 +162,10 @@ class ProductController extends Controller
 
     public function edit(Product $product)
     {
-        $product->load(['images' => fn ($q) => $q->orderBy('position')->orderBy('id')]);
+        $product->load([
+            'images'   => fn ($q) => $q->orderBy('position')->orderBy('id'),
+            'variants' => fn ($q) => $q->orderBy('position')->orderBy('id'),
+        ]);
         $categories = Category::orderBy('name')->get();
 
         return view('products.edit', compact('product', 'categories'));
@@ -152,16 +173,22 @@ class ProductController extends Controller
 
     public function update(Request $request, Product $product)
     {
-        $data = $request->validate($this->rules());
+        $data = $request->validate($this->rules($request, $product), [], $this->attributeNames());
 
         if ($error = $this->imageLimitError($request, $product)) {
             return back()->withErrors(['images' => $error])->withInput();
         }
 
-        $product->update(
-            Arr::only($data, ['name', 'category_id', 'description', 'price', 'stock'])
-        );
+        $variantRows = $this->variantRows($request);
 
+        $attributes = Arr::only($data, ['name', 'sku', 'category_id', 'description', 'price', 'stock']);
+        if ($variantRows) {
+            $attributes['stock'] = array_sum(array_column($variantRows, 'stock'));
+        }
+
+        $product->update($attributes);
+
+        $this->syncVariants($product, $variantRows);
         $this->syncImages($request, $product);
 
         return redirect()->route('products.index')
@@ -180,6 +207,33 @@ class ProductController extends Controller
             ->with('success', __('Product moved to trash.'));
     }
 
+    /** Barcode / QR labels print karne ka page */
+    public function labels(Product $product)
+    {
+        $product->load(['variants' => fn ($q) => $q->orderBy('position')->orderBy('id')]);
+
+        $items = $product->variants->isNotEmpty()
+            ? $product->variants->map(fn ($v) => [
+                'title'    => $product->name,
+                'subtitle' => $v->name,
+                'sku'      => $v->sku,
+                'price'    => Settings::money($v->price ?? $product->price),
+            ])
+            : collect([[
+                'title'    => $product->name,
+                'subtitle' => null,
+                'sku'      => $product->sku,
+                'price'    => Settings::money($product->price),
+            ]])->filter(fn ($item) => $item['sku']);
+
+        if ($items->isEmpty()) {
+            return redirect()->route('products.edit', $product)
+                ->with('error', __('Add a SKU to this product first.'));
+        }
+
+        return view('products.labels', ['product' => $product, 'items' => $items->values()]);
+    }
+
     public function bulk(Request $request)
     {
         $data = $request->validate([
@@ -193,6 +247,11 @@ class ProductController extends Controller
 
         // 'owner' scope ki wajah se sirf aapke apne products milenge
         $products = Product::whereIn('id', $data['ids'])->get();
+
+        // Variants wale products ka stock variants se aata hai, bulk se nahi badalta
+        if ($data['action'] === 'stock') {
+            $products = $products->reject(fn ($product) => $product->variants()->exists());
+        }
 
         Product::$historySource = 'bulk'; // history me "bulk" likha aayega
 
@@ -233,20 +292,124 @@ class ProductController extends Controller
         };
     }
 
-    private function rules(): array
+    private function rules(Request $request, ?Product $product = null): array
     {
+        $userId = auth()->id();
+
         return [
-            'name'            => 'required|string|max:255',
-            'category_id'     => ['nullable', Rule::exists('categories', 'id')->where('user_id', auth()->id())],
-            'description'     => 'nullable|string',
-            'price'           => 'required|numeric|min:0',
-            'stock'           => 'required|integer|min:0',
+            'name'        => 'required|string|max:255',
+            'category_id' => ['nullable', Rule::exists('categories', 'id')->where('user_id', $userId)],
+            'description' => 'nullable|string',
+            'price'       => 'required|numeric|min:0',
+            'stock'       => 'required|integer|min:0',
+
+            // SKU har user ke andar alag, aur product/variant dono me milkar bhi alag
+            'sku' => [
+                'nullable', 'string', 'max:64',
+                Rule::unique('products', 'sku')->where('user_id', $userId)->ignore($product?->id),
+                function ($attribute, $value, $fail) {
+                    if ($value && ProductVariant::where('sku', $value)->exists()) {
+                        $fail(__('This SKU is already in use.'));
+                    }
+                },
+            ],
+
+            'variants'          => ['nullable', 'array', 'max:' . self::MAX_VARIANTS],
+            'variants.*.id'     => ['nullable', 'integer'],
+            'variants.*.name'   => ['required', 'string', 'max:120'],
+            'variants.*.price'  => ['nullable', 'numeric', 'min:0'],
+            'variants.*.stock'  => ['required', 'integer', 'min:0'],
+            'variants.*.sku'    => [
+                'required', 'string', 'max:64', 'distinct:ignore_case',
+                function ($attribute, $value, $fail) use ($request, $product) {
+                    $rowId = $request->input(Str::beforeLast($attribute, '.sku') . '.id');
+
+                    $usedByVariant = ProductVariant::where('sku', $value)
+                        ->when($rowId, fn ($q) => $q->where('id', '!=', $rowId))
+                        ->exists();
+
+                    $usedByProduct = Product::where('sku', $value)
+                        ->when($product, fn ($q) => $q->where('id', '!=', $product->id))
+                        ->exists();
+
+                    if ($usedByVariant || $usedByProduct || strcasecmp((string) $value, (string) $request->input('sku')) === 0) {
+                        $fail(__('This SKU is already in use.'));
+                    }
+                },
+            ],
+
             'images'          => ['nullable', 'array'],
             'images.*'        => ['image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
             'main_image'      => ['nullable', 'regex:/^(existing|new)-\d+$/'],
             'remove_images'   => ['nullable', 'array'],
             'remove_images.*' => ['integer'],
         ];
+    }
+
+    private function attributeNames(): array
+    {
+        return [
+            'variants.*.name'  => __('variant name'),
+            'variants.*.sku'   => __('variant SKU'),
+            'variants.*.price' => __('variant price'),
+            'variants.*.stock' => __('variant stock'),
+        ];
+    }
+
+    /** Form se aayi variant rows, saaf-suthri */
+    private function variantRows(Request $request): array
+    {
+        return collect($request->input('variants', []))
+            ->map(fn ($row) => [
+                'id'    => ! empty($row['id']) ? (int) $row['id'] : null,
+                'name'  => trim($row['name']),
+                'sku'   => trim($row['sku']),
+                'price' => ($row['price'] ?? '') === '' ? null : number_format((float) $row['price'], 2, '.', ''),
+                'stock' => (int) $row['stock'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /** Variants: form me jo nahi bache wo hatao, baaki naye banao ya update karo */
+    private function syncVariants(Product $product, array $rows): void
+    {
+        $changed = false;
+
+        $keepIds = array_values(array_filter(array_column($rows, 'id')));
+
+        $removed = $product->variants()->whereNotIn('id', $keepIds)->get();
+        foreach ($removed as $variant) {
+            $variant->delete();
+            $changed = true;
+        }
+
+        foreach ($rows as $position => $row) {
+            $data = [
+                'name'     => $row['name'],
+                'sku'      => $row['sku'],
+                'price'    => $row['price'],
+                'stock'    => $row['stock'],
+                'position' => $position + 1,
+            ];
+
+            $variant = $row['id'] ? $product->variants()->find($row['id']) : null;
+
+            if ($variant) {
+                $variant->fill($data);
+                if ($variant->isDirty(['name', 'sku', 'price', 'stock'])) {
+                    $changed = true;
+                }
+                $variant->save();
+            } else {
+                $product->variants()->create($data);
+                $changed = true;
+            }
+        }
+
+        if ($changed) {
+            Activity::log('updated', $product, [], 'Product "' . $product->name . '" variants updated');
+        }
     }
 
     /** Kul images (purani - hatayi gayi + nayi) limit se zyada to error text */
